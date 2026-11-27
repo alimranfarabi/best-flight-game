@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skylark Run — a bush-plane courier game</title>
+<style>
+  :root {
+    --panel: rgba(8, 18, 32, 0.62);
+    --panel-edge: rgba(140, 200, 255, 0.35);
+    --ink: #eaf6ff;
+    --amber: #ffb02e;
+    --green: #37e08a;
+    --red: #ff5a5a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a1626; }
+  body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); }
+  #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* ---- HUD ---- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    border-radius: 12px;
+    backdrop-filter: blur(3px);
+    box-shadow: 0 0 18px rgba(90, 180, 255, 0.18), inset 0 0 24px rgba(90, 180, 255, 0.08);
+    padding: 10px 14px;
+  }
+  .label { font-size: 11px; letter-spacing: 0.18em; color: #9fd0f5; text-transform: uppercase; }
+  .value {
+    font-size: 30px; font-weight: 700; line-height: 1.05;
+    color: #fff; text-shadow: 0 0 12px rgba(120, 210, 255, 0.9), 0 0 3px rgba(120, 210, 255, 0.7);
+    font-variant-numeric: tabular-nums;
+  }
+  .unit { font-size: 13px; color: #bfe3ff; font-weight: 600; }
+  #hud-left { position: absolute; top: 14px; left: 14px; display: flex; gap: 10px; }
+  #hud-left .panel { min-width: 128px; text-align: center; }
+  #hud-compass {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 15px; letter-spacing: 0.12em; color: #cfeaff;
+    background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 8px;
+    padding: 6px 14px;
+  }
+  #hud-right { position: absolute; top: 14px; right: 14px; text-align: right; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+  #hud-score { font-size: 34px; font-weight: 800; color: var(--amber); text-shadow: 0 0 14px rgba(255, 176, 46, 0.8); font-variant-numeric: tabular-nums; }
+  #hud-mission { font-size: 15px; font-weight: 700; color: #fff; }
+  #hud-rings { font-size: 14px; color: var(--green); font-weight: 700; }
+  #hud-timer {
+    font-size: 28px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 12px rgba(120, 210, 255, 0.8);
+  }
+  #hud-timer.urgent { color: var(--red); text-shadow: 0 0 14px rgba(255, 90, 90, 0.9); }
+  #hud-bottom-left { position: absolute; left: 14px; bottom: 14px; width: 250px; display: flex; flex-direction: column; gap: 8px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; }
+  .bar { flex: 1; height: 14px; background: rgba(255, 255, 255, 0.12); border-radius: 7px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.25); }
+  .bar > div { height: 100%; border-radius: 7px; transition: width 0.15s linear; }
+  #hud-throttle-fill { background: linear-gradient(90deg, #2e9be6, #7fd4ff); width: 60%; }
+  #hud-fuel-fill { background: linear-gradient(90deg, #37e08a, #a5f2c8); width: 100%; }
+  #hud-fuel-fill.low { background: linear-gradient(90deg, #ff5a5a, #ffb02e); }
+  #hud-damage-fill { background: linear-gradient(90deg, #ffb02e, #ff5a5a); width: 0%; }
+  .bar-text { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; min-width: 74px; }
+  #hud-message {
+    position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);
+    font-size: 22px; font-weight: 800; color: #fff; text-align: center;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7), 0 0 18px rgba(120, 210, 255, 0.7);
+    background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 10px; padding: 8px 20px;
+  }
+  #hud-reticle {
+    position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; transform: translate(-50%, -50%);
+    border: 2px solid rgba(255, 255, 255, 0.55); border-radius: 50%;
+    box-shadow: 0 0 10px rgba(120, 210, 255, 0.5);
+  }
+  #hud-reticle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; background: #fff; border-radius: 50%; }
+  .warn {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    font-size: 20px; font-weight: 800; letter-spacing: 0.12em; color: var(--red);
+    text-shadow: 0 0 16px rgba(255, 60, 60, 0.9); animation: blink 0.7s steps(2) infinite;
+  }
+  #hud-stall { top: 96px; }
+  #hud-lowfuel { top: 126px; color: var(--amber); text-shadow: 0 0 16px rgba(255, 176, 46, 0.9); }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  .hidden { display: none !important; }
+
+  /* ---- Screens ---- */
+  .screen {
+    position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(10, 30, 55, 0.55), rgba(4, 10, 22, 0.88));
+    pointer-events: auto;
+  }
+  .card {
+    max-width: 640px; width: calc(100% - 40px); text-align: center;
+    background: rgba(10, 24, 44, 0.82); border: 1px solid var(--panel-edge); border-radius: 18px;
+    padding: 30px 34px; box-shadow: 0 0 40px rgba(80, 170, 255, 0.25);
+  }
+  .card h1 { font-size: 46px; letter-spacing: 0.04em; color: #fff; text-shadow: 0 0 22px rgba(120, 210, 255, 0.8); }
+  .card h2 { font-size: 34px; color: #fff; text-shadow: 0 0 18px rgba(120, 210, 255, 0.7); margin-bottom: 8px; }
+  .card .tag { color: var(--amber); font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; font-size: 13px; margin-bottom: 6px; }
+  .card p { color: #cfe6ff; font-size: 16px; line-height: 1.5; margin: 10px 0; }
+  .missions { display: flex; gap: 10px; margin: 18px 0; }
+  .mission-btn {
+    flex: 1; cursor: pointer; border: 1px solid var(--panel-edge); border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06); color: var(--ink); padding: 12px 8px; text-align: center;
+    font-family: inherit;
+  }
+  .mission-btn:hover { background: rgba(140, 200, 255, 0.16); }
+  .mission-btn.selected { border-color: var(--amber); background: rgba(255, 176, 46, 0.16); box-shadow: 0 0 16px rgba(255, 176, 46, 0.35); }
+  .mission-btn b { display: block; font-size: 16px; margin-bottom: 4px; color: #fff; }
+  .mission-btn span { font-size: 12px; color: #a8cdea; line-height: 1.35; display: block; }
+  .big-btn {
+    cursor: pointer; font-family: inherit; font-size: 20px; font-weight: 800; letter-spacing: 0.06em;
+    color: #10233a; background: linear-gradient(180deg, #ffd47e, #ff9d2e); border: none; border-radius: 12px;
+    padding: 13px 34px; margin-top: 8px; box-shadow: 0 4px 22px rgba(255, 157, 46, 0.45);
+  }
+  .big-btn:hover { filter: brightness(1.08); }
+  .ghost-btn {
+    cursor: pointer; font-family: inherit; font-size: 15px; font-weight: 700; color: var(--ink);
+    background: transparent; border: 1px solid var(--panel-edge); border-radius: 10px; padding: 10px 20px; margin: 6px 4px 0;
+  }
+  .ghost-btn:hover { background: rgba(140, 200, 255, 0.14); }
+  .controls { font-size: 13px; color: #9fc6e8; line-height: 1.7; margin-top: 14px; }
+  .controls b { color: #eaf6ff; }
+  #btn-mute { position: fixed; right: 14px; bottom: 14px; z-index: 6; pointer-events: auto; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ink); background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 8px; padding: 7px 12px; }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<div id="hud">
+  <div id="hud-left">
+    <div class="panel"><div class="label">Altitude</div><div class="value"><span id="hud-alt">0 ft</span></div></div>
+    <div class="panel"><div class="label">Speed</div><div class="value"><span id="hud-speed">0 km/h</span></div></div>
+    <div class="panel"><div class="label">Heading</div><div class="value"><span id="hud-heading">000°</span></div></div>
+  </div>
+  <div id="hud-compass">N&nbsp;&nbsp;030&nbsp;&nbsp;060&nbsp;&nbsp;[E]&nbsp;&nbsp;120&nbsp;&nbsp;150&nbsp;&nbsp;S</div>
+  <div id="hud-right">
+    <div id="hud-score">00000</div>
+    <div id="hud-mission">Ring Run</div>
+    <div id="hud-rings"></div>
+    <div id="hud-timer" class="hidden">0:00</div>
+  </div>
+  <div id="hud-bottom-left">
+    <div class="bar-row"><span class="bar-text" id="hud-throttle-text">THR 60%</span><div class="bar"><div id="hud-throttle-fill"></div></div></div>
+    <div class="bar-row"><span class="bar-text" id="hud-fuel-text">FUEL 100%</span><div class="bar"><div id="hud-fuel-fill"></div></div></div>
+    <div class="bar-row"><span class="bar-text">DMG</span><div class="bar"><div id="hud-damage-fill"></div></div></div>
+  </div>
+  <div id="hud-reticle"></div>
+  <div id="hud-message" class="hidden"></div>
+  <div id="hud-stall" class="warn hidden">STALL — NOSE DOWN, THROTTLE UP</div>
+  <div id="hud-lowfuel" class="warn hidden">LOW FUEL — LAND ON THE RUNWAY</div>
+</div>
+
+<button id="btn-mute">Sound: on</button>
+
+<div id="screen-menu" class="screen">
+  <div class="card">
+    <div class="tag">A bush-plane courier game</div>
+    <h1>SKYLARK RUN</h1>
+    <p>Fly the little courier plane down the valley. Thread the rings, mind your fuel, and bring her home to the runway in one piece.</p>
+    <div class="missions">
+      <button class="mission-btn selected" data-mission="rings"><b>1 · Ring Run</b><span>Fly through all 8 rings along the valley.</span></button>
+      <button class="mission-btn" data-mission="landing"><b>2 · Landing Challenge</b><span>Touch down gently, on the centreline.</span></button>
+      <button class="mission-btn" data-mission="timed"><b>3 · Timed Course</b><span>10 rings before the 150&nbsp;s clock runs out.</span></button>
+    </div>
+    <button class="big-btn" id="btn-start">TAKE OFF</button>
+    <div class="controls">
+      <b>↑ / ↓</b> pitch &nbsp;·&nbsp; <b>← / →</b> roll &nbsp;·&nbsp; <b>Q / E</b> rudder &nbsp;·&nbsp; <b>Shift</b> throttle up &nbsp;·&nbsp; <b>Ctrl</b> throttle down<br>
+      <b>P</b> pause &nbsp;·&nbsp; <b>R</b> restart &nbsp;·&nbsp; <b>M</b> mute &nbsp;·&nbsp; <b>1 / 2 / 3</b> pick a mission
+    </div>
+  </div>
+</div>
+
+<div id="screen-pause" class="screen hidden">
+  <div class="card">
+    <h2>Paused</h2>
+    <p>The Skylark is holding steady. The valley can wait.</p>
+    <button class="big-btn" id="btn-resume">RESUME</button><br>
+    <button class="ghost-btn" id="btn-restart-pause">Restart mission</button>
+    <button class="ghost-btn" id="btn-menu-pause">Main menu</button>
+  </div>
+</div>
+
+<div id="screen-crash" class="screen hidden">
+  <div class="card">
+    <div class="tag">End of the sortie</div>
+    <h2>CRASHED</h2>
+    <p id="crash-reason">You flew into the ground.</p>
+    <p id="crash-score">Score 0</p>
+    <button class="big-btn" id="btn-restart-crash">FLY AGAIN</button><br>
+    <button class="ghost-btn" id="btn-menu-crash">Main menu</button>
+  </div>
+</div>
+
+<div id="screen-done" class="screen hidden">
+  <div class="card">
+    <div class="tag">Sortie complete</div>
+    <h2 id="done-title">Ring Run complete!</h2>
+    <p id="done-score">Score 0</p>
+    <p id="done-detail"></p>
+    <button class="big-btn" id="btn-restart-done">FLY AGAIN</button><br>
+    <button class="ghost-btn" id="btn-menu-done">Main menu</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
